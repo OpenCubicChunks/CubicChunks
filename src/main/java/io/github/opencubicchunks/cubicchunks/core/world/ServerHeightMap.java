@@ -24,17 +24,18 @@
  */
 package io.github.opencubicchunks.cubicchunks.core.world;
 
+import com.google.common.base.Preconditions;
 import io.github.opencubicchunks.cubicchunks.api.util.Coords;
 import io.github.opencubicchunks.cubicchunks.api.world.IHeightMap;
 import io.github.opencubicchunks.cubicchunks.core.CubicChunks;
 import io.github.opencubicchunks.cubicchunks.core.world.cube.Cube;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufAllocator;
+import io.netty.buffer.ByteBufUtil;
 import mcp.MethodsReturnNonnullByDefault;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
-import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 import javax.annotation.Nonnull;
 import javax.annotation.ParametersAreNonnullByDefault;
@@ -726,15 +727,65 @@ public class ServerHeightMap implements IHeightMap {
     // Serialization / NBT ---------------------------------------------------------------------------------------------
 
     public byte[] getData() {
+        //precompute the final data size so that we can preallocate a sufficiently large buffer
+        int dataLength = this.getDataLength();
+
+        //DaPorkchop_: we rely on IntBuffer#put(int[], int, int) being fast in order to quickly serialize the segment arrays to a ByteBuffer.
+        // while OpenJDK does have an optimized code path for copying elements from an int array (in reversed byte order, since we want to write
+        // stuff out in big-endian mode), on Java 8 it is unfortunately only used if an IntBuffer is derived from a direct ByteBuffer (newer Java
+        // versions do not have this issue). this means that there's no way (without using Unsafe) to efficiently write int[] elements directly to a
+        // byte[] without an intermediate copy to/from a direct ByteBuffer.
+        //in an attempt to make this as fast as possible, we'll write into a direct buffer allocated by the default Netty allocator (which will
+        // presumably be pooled), and then copy everything to a heap array.
+        ByteBuf nettyBuffer = ByteBufAllocator.DEFAULT.ioBuffer(dataLength, dataLength);
         try {
-            ByteArrayOutputStream buf = new ByteArrayOutputStream();
-            DataOutputStream out = new DataOutputStream(buf);
-            writeData(out);
-            out.close();
-            return buf.toByteArray();
-        } catch (IOException ex) {
-            throw new Error(ex);
+            ByteBuffer nioBuffer = nettyBuffer.internalNioBuffer(0, dataLength).slice().order(ByteOrder.BIG_ENDIAN);
+            this.writeData(nioBuffer);
+
+            //sanity check to make sure we wrote exactly as much data as expected
+            Preconditions.checkState(nioBuffer.position() == dataLength, "only wrote %s/%s bytes!", nioBuffer.position(), dataLength);
+
+            return ByteBufUtil.getBytes(nettyBuffer, 0, dataLength);
+        } finally {
+            nettyBuffer.release();
         }
+    }
+
+    private int getDataLength() {
+        int total = 0;
+        for (int[] segments : this.segments) {
+            total += Integer.BYTES;
+            total += Integer.BYTES;
+            total += Short.BYTES;
+            if (segments != null && segments.length != 0) {
+                int lastSegmentIndex = getLastSegmentIndex(segments);
+                total += (lastSegmentIndex + 1) * Integer.BYTES;
+            }
+        }
+        return total;
+    }
+
+    private void writeData(ByteBuffer buffer) {
+        for (int i = 0; i < this.segments.length; i++) {
+            buffer.putInt(this.ymin[i]);
+            buffer.putInt(this.ymax.get(i));
+            int[] segments = this.segments[i];
+            if (segments == null || segments.length == 0) {
+                buffer.putShort((short) 0);
+            } else {
+                int lastSegmentIndex = getLastSegmentIndex(segments);
+                buffer.putShort((short) (lastSegmentIndex + 1));
+                writeInts(buffer, segments, 0, lastSegmentIndex + 1);
+            }
+        }
+    }
+
+    private static void writeInts(ByteBuffer dst, int[] src, int srcOffset, int srcLength) {
+        //since dst is a direct buffer in big-endian order, this should go through DirectIntBufferS#put(int[], int, int) and eventually hit the
+        // fast path in java.nio.Bits#copySwapMemory(...)
+        dst.asIntBuffer().put(src, srcOffset, srcLength);
+
+        dst.position(dst.position() + srcLength * Integer.BYTES);
     }
 
     public void readData(byte[] data) {
@@ -771,24 +822,6 @@ public class ServerHeightMap implements IHeightMap {
         int ch2 = arr[pos+1] & 0xFF;
         return (ch1 << 8) | ch2;
     }
-
-    private void writeData(DataOutputStream out) throws IOException {
-        for (int i = 0; i < this.segments.length; i++) {
-            out.writeInt(this.ymin[i]);
-            out.writeInt(this.ymax.get(i));
-            int[] segments = this.segments[i];
-            if (segments == null || segments.length == 0) {
-                out.writeShort(0);
-            } else {
-                int lastSegmentIndex = getLastSegmentIndex(segments);
-                out.writeShort(lastSegmentIndex + 1);
-                for (int j = 0; j <= lastSegmentIndex; j++) {
-                    out.writeInt(segments[j]);
-                }
-            }
-        }
-    }
-
 
     // Debug -----------------------------------------------------------------------------------------------------------
 
