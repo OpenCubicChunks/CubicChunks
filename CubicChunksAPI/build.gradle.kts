@@ -7,7 +7,7 @@ plugins {
     `maven-publish`
     signing
     idea
-    id("net.minecraftforge.gradle").version("6.0.18")
+    id("net.minecraftforge.gradle").version("6.0.54")
     id("wtf.gofancy.fancygradle").version("1.1.3-0")
     id("io.github.opencubicchunks.gradle.mcGitVersion")
     id("com.github.hierynomus.license").version("0.16.1")

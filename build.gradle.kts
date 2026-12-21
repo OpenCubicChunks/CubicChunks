@@ -13,10 +13,10 @@ plugins {
     `maven-publish`
     signing
     idea
-    id("net.minecraftforge.gradle").version("6.0.18")
+    id("net.minecraftforge.gradle").version("6.0.54")
     id("wtf.gofancy.fancygradle").version("1.1.3-0")
-    id("org.spongepowered.mixin").version("0.7-SNAPSHOT")
-    id("com.github.johnrengelman.shadow").version("7.1.2")
+    id("org.spongepowered.mixin").version("0.7.38")
+    id("com.gradleup.shadow").version("9.2.2")
     id("com.github.hierynomus.license").version("0.16.1")
     id("io.github.opencubicchunks.gradle.mcGitVersion")
     id("io.github.opencubicchunks.gradle.mixingen")
@@ -242,7 +242,7 @@ tasks {
     }
 
     fun configureShadowJar(task: ShadowJar, classifier: String) {
-        task.configurations = listOf(coreShadow)
+        task.configurations.set(listOf(coreShadow))
         task.exclude("META-INF/MUMFREY*")
         task.from(sourceSets["main"].output)
         task.from(sourceSets["api"].output)
