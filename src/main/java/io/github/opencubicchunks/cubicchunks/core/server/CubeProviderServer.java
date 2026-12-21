@@ -24,8 +24,10 @@
  */
 package io.github.opencubicchunks.cubicchunks.core.server;
 
+import io.github.opencubicchunks.cubicchunks.api.util.XYZAddressable;
 import io.github.opencubicchunks.cubicchunks.api.world.ICubicWorld;
 import io.github.opencubicchunks.cubicchunks.api.world.storage.StorageFormatProviderBase;
+import io.github.opencubicchunks.cubicchunks.core.CubicChunks;
 import io.github.opencubicchunks.cubicchunks.core.CubicChunksConfig;
 import io.github.opencubicchunks.cubicchunks.core.server.chunkio.AsyncBatchingCubeIO;
 import io.github.opencubicchunks.cubicchunks.core.server.chunkio.ICubeIO;
@@ -64,6 +66,7 @@ import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
@@ -80,13 +83,17 @@ import javax.annotation.ParametersAreNonnullByDefault;
  * <p>
  * There are a few necessary changes to the way vanilla methods work:
  * * Because loading a Chunk (Column) doesn't make much sense with CubicChunks,
- * all methods that load Chunks, actually load  an empry column with no blocks in it
+ * all methods that load Chunks, actually load  an empty column with no blocks in it
  * (there may be some entities that are not in any Cube yet).
  * * dropChunk method is not supported. Columns are unloaded automatically when the last cube is unloaded
  */
 @MethodsReturnNonnullByDefault
 @ParametersAreNonnullByDefault
 public class CubeProviderServer extends ChunkProviderServer implements ICubeProviderServer, ICubeProviderInternal.Server {
+    /**
+     * Enables more strict but slower checks against re-entrant cube loading - including LOAD and GENERATE requests that trivially succeed
+     */
+    private static final boolean STRICT_REENTRY_CHECK = CubicChunks.DEBUG_ENABLED;
 
     @Nonnull private final EmptyColumn emptyColumn;
     @Nonnull private final BlankCube emptyCube;
@@ -96,6 +103,7 @@ public class CubeProviderServer extends ChunkProviderServer implements ICubeProv
 
     // TODO: Use a better hash map!
     @Nonnull private final XYZMap<Cube> cubeMap = new XYZMap<>(0.7f, 8000);
+    @Nonnull private final XYZMap<ReentryCheckKey> loadingReentryCheckMap = new XYZMap<>(0.7f, 100);
 
     @Nonnull private final CubePrimer cubePrimer;
     @Nonnull private final ICubeGenerator cubeGen;
@@ -103,6 +111,7 @@ public class CubeProviderServer extends ChunkProviderServer implements ICubeProv
     // some mods will try to access blocks in ChunkDataEvent.Load
     // this needs the column to be already known by the chunk provider so that it can load cubes without trying to load the column again
     private Chunk currentlyLoadingColumn;
+    private final Thread serverThread = Thread.currentThread();
 
     public CubeProviderServer(WorldServer worldServer, ICubeGenerator cubeGen) {
         super(worldServer,
@@ -410,16 +419,46 @@ public class CubeProviderServer extends ChunkProviderServer implements ICubeProv
         // when async load+generate request is immediately followed by sync request,  the async one will generate the cube in callback, but it won't
         // change the async load request result, so the cube here will still be null. Just to make sure, get the cube here
         // otherwise we may end up generating the same cube twice
+        // in general, this guards against multiple callbacks for the same cube too
         if (cube == null) {
             cube = getLoadedCube(cubeX, cubeY, cubeZ);
         }
-        // Fast path - Nothing to do here
-        if (req == Requirement.LOAD) {
-            return cube;
+
+        // with strict re-entry check, we want to also include all LOAD and GENERATE requests, so defer
+        if (!STRICT_REENTRY_CHECK) {
+            // Fast path - Nothing to do here
+            if (req == Requirement.LOAD) {
+                return cube;
+            }
+            if (req == Requirement.GENERATE && cube != null) {
+                return cube;
+            }
         }
-        if (req == Requirement.GENERATE && cube != null) {
-            return cube;
+        try {
+            if (Thread.currentThread() != serverThread) {
+                throw new IllegalStateException("Calling outside of server thread! This is a bug!");
+            }
+            if (loadingReentryCheckMap.contains(cubeX, cubeY, cubeZ)) {
+                throw new IllegalStateException("Re-entering chunk loading! This is a bug!");
+            }
+            loadingReentryCheckMap.put(new ReentryCheckKey(cubeX, cubeY, cubeZ));
+            // deferred from before
+            if (STRICT_REENTRY_CHECK) {
+                // Fast path - Nothing to do here
+                if (req == Requirement.LOAD) {
+                    return cube;
+                }
+                if (req == Requirement.GENERATE && cube != null) {
+                    return cube;
+                }
+            }
+            return postCubeLoadAttemptSlowPath(cubeX, cubeY, cubeZ, cube, column, req, forceNow);
+        } finally {
+            loadingReentryCheckMap.remove(cubeX, cubeY, cubeZ);
         }
+    }
+
+    private Cube postCubeLoadAttemptSlowPath(int cubeX, int cubeY, int cubeZ, @Nullable Cube cube, Chunk column, Requirement req, boolean forceNow) {
         if (cube == null) {
             if (!forceNow && cubeGen.pollAsyncCubeGenerator(cubeX, cubeY, cubeZ) != ICubeGenerator.GeneratorReadyState.READY) {
                 return emptyCube;
@@ -745,5 +784,39 @@ public class CubeProviderServer extends ChunkProviderServer implements ICubeProv
 
     public int getLoadedCubeCount() {
         return cubeMap.getSize();
+    }
+
+    private static class ReentryCheckKey implements XYZAddressable {
+        private final int x, y, z;
+
+        private ReentryCheckKey(int x, int y, int z) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+        }
+
+        @Override public int getX() {
+            return x;
+        }
+
+        @Override public int getY() {
+            return y;
+        }
+
+        @Override public int getZ() {
+            return z;
+        }
+
+        @Override public boolean equals(Object o) {
+            if (o == null || getClass() != o.getClass()) {
+                return false;
+            }
+            ReentryCheckKey that = (ReentryCheckKey) o;
+            return x == that.x && y == that.y && z == that.z;
+        }
+
+        @Override public int hashCode() {
+            return Objects.hash(x, y, z);
+        }
     }
 }
