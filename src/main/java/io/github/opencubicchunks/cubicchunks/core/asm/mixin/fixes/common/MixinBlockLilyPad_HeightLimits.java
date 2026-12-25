@@ -48,7 +48,7 @@ public abstract class MixinBlockLilyPad_HeightLimits extends BlockBush {
         super(materialIn);
     }
 
-    @ModifyConstant(method = "canBlockStay", constant = @Constant(intValue = 0, expandZeroConditions = Constant.Condition.GREATER_THAN_OR_EQUAL_TO_ZERO), expect = 1)
+    @ModifyConstant(method = "canBlockStay", constant = @Constant(intValue = 0, ordinal = 0, expandZeroConditions = Constant.Condition.GREATER_THAN_OR_EQUAL_TO_ZERO), expect = 1)
     private int canBlockStay_getMinY(int orig, World worldIn, BlockPos pos, IBlockState state) {
         return ((ICubicWorld) worldIn).getMinHeight();
     }

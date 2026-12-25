@@ -48,8 +48,10 @@ public class MixinWorldGenBigMushroom {
         return ((ICubicWorld) worldIn).getMinHeight() + 1;
     }
 
+    // With intValue = 0 + expandZeroConditions, ordinal 0 is the literal 0 in k = 0,
+    // and ordinal 1 is the j >= 0 comparison (iflt).
     @ModifyConstant(method = "generate",
-                    constant = @Constant(intValue = 0, ordinal = 2,
+                    constant = @Constant(intValue = 0, ordinal = 1,
                                          expandZeroConditions = Constant.Condition.GREATER_THAN_OR_EQUAL_TO_ZERO))
     private int getMinGenHeightCompareZero(int orig, World worldIn, Random rand, BlockPos position) {
         return ((ICubicWorld) worldIn).getMinHeight();

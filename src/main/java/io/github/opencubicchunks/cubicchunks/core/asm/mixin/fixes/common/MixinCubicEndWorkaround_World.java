@@ -32,8 +32,6 @@ import net.minecraft.entity.boss.dragon.phase.PhaseLandingApproach;
 import net.minecraft.entity.boss.dragon.phase.PhaseTakeoff;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
-import net.minecraft.world.WorldServer;
-import net.minecraft.world.end.DragonFightManager;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
@@ -44,23 +42,13 @@ import org.spongepowered.asm.mixin.injection.Redirect;
         PhaseHoldingPattern.class,
         PhaseLanding.class,
         PhaseLandingApproach.class,
-        PhaseTakeoff.class,
-        DragonFightManager.class}
+        PhaseTakeoff.class}
 )
-public class MixinCubicEndWorkaround {
-    @Redirect(method = "*", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/WorldServer;getTopSolidOrLiquidBlock(Lnet/minecraft/util/math/BlockPos;)Lnet/minecraft/util/math/BlockPos;"),
-            require = 0)
-    private BlockPos getTopSolidOrLiquidBlockRedirect(WorldServer world, BlockPos pos) {
-        return ((ICubicWorldInternal) world).getTopSolidOrLiquidBlockVanilla(pos);
-    }
-
+public class MixinCubicEndWorkaround_World {
     @Redirect(method = "*", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/World;getTopSolidOrLiquidBlock(Lnet/minecraft/util/math/BlockPos;)Lnet/minecraft/util/math/BlockPos;"),
-            require = 0)
+            require = 1, expect = 1)
     private BlockPos getTopSolidOrLiquidBlockRedirect(World world, BlockPos pos) {
         return ((ICubicWorldInternal) world).getTopSolidOrLiquidBlockVanilla(pos);
     }
-
-
 }
