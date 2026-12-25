@@ -1,5 +1,6 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 import net.minecraftforge.gradle.userdev.tasks.RenameJarInPlace
+import org.gradle.api.tasks.testing.Test
 import java.nio.charset.StandardCharsets
 import java.nio.file.FileSystems
 import java.nio.file.Files
@@ -206,14 +207,42 @@ mixinGen {
 }
 
 tasks {
-    test {
-        systemProperty("lwts.tweaker", "cubicchunks.tweaker.MixinTweakerServer")
-        jvmArgs("-Dmixin.debug.verbose=true", //verbose mixin output for easier debugging of mixins
-                "-Dmixin.checks.interfaces=true", //check if all interface methods are overriden in mixin
-                "-Dmixin.env.remapRefMap=true")
+    fun Test.configureMixinTest(tweakerClass: String, runDirectoryName: String, countInjections: Boolean) {
+        dependsOn("createSrgToMcp")
+        val srgFile = layout.buildDirectory.file("createSrgToMcp/output.srg").get().asFile
+        val generatedRefmapDir = layout.buildDirectory.dir("tmp/compileJava")
+        val testRunDir = layout.buildDirectory.dir(runDirectoryName)
+        testClassesDirs = sourceSets.test.get().output.classesDirs
+        classpath = sourceSets.test.get().runtimeClasspath + files(generatedRefmapDir)
+        workingDir = testRunDir.get().asFile
+        doFirst {
+            testRunDir.get().asFile.mkdirs()
+        }
+        systemProperty("lwts.tweaker", tweakerClass)
+        systemProperty("mixin.env.refMapRemappingFile", srgFile.absolutePath)
+        systemProperty("net.minecraftforge.gradle.GradleStart.srg.srg-mcp", srgFile.absolutePath)
+        systemProperty("mixin.env.remapRefMap", "true")
+        systemProperty("mixin.env.compatLevel", "JAVA_8")
+        systemProperty("mixin.debug.verbose", "true") //verbose mixin output for easier debugging of mixins
+        systemProperty("mixin.debug.countInjections", countInjections.toString()) //fail when injection point is not found
+        systemProperty("mixin.checks.interfaces", "true") //check if all interface methods are overriden in mixin
         testLogging {
             showStandardStreams = true
         }
+    }
+
+    test {
+        configureMixinTest("io.github.opencubicchunks.cubicchunks.tweaker.MixinTweakerServer", "test-run/server", true)
+    }
+
+    val testClient = register<Test>("testClient") {
+        group = "verification"
+        description = "Runs tests with Mixin configured for the client side"
+        configureMixinTest("io.github.opencubicchunks.cubicchunks.tweaker.MixinTweakerClient", "test-run/client", true)
+    }
+
+    test {
+        dependsOn(testClient)
     }
 
     fun substituteVersion(jar: Jar) {

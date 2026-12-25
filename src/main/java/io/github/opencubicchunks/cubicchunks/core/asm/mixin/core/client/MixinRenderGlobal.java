@@ -84,7 +84,7 @@ public class MixinRenderGlobal {
      * chunk.getEntityLists
      */
     @Group(name = "renderEntitiesFix", min = 3, max = 3)
-    @Inject(method = "renderEntities",
+    @Inject(method = "renderEntities", expect = 0,
             at = @At(value = "INVOKE",
                     target = "Lnet/minecraft/client/multiplayer/WorldClient;getChunk(Lnet/minecraft/util/math/BlockPos;)Lnet/minecraft/world/chunk/Chunk;"),
             locals = LocalCapture.CAPTURE_FAILSOFT)
@@ -108,7 +108,7 @@ public class MixinRenderGlobal {
      *
      * This method sets position for MixinRenderGlobal#getRenderChunkYPos to use
      */
-    @Dynamic @Group(name = "renderEntitiesFix") @Inject(method = "renderEntities",
+    @Dynamic @Group(name = "renderEntitiesFix") @Inject(method = "renderEntities", expect = 0,
         at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/chunk/RenderChunk;getChunk()Lnet/minecraft/world/chunk/Chunk;",
             remap = false),
         locals = LocalCapture.CAPTURE_FAILSOFT, remap = true)
@@ -133,7 +133,7 @@ public class MixinRenderGlobal {
      * This method sets position for MixinRenderGlobal#getRenderChunkYPos to use
      */
     @Dynamic @Group(name = "renderEntitiesFix")
-    @Inject(method = "renderEntities",
+    @Inject(method = "renderEntities", expect = 0,
         at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/chunk/RenderChunk;getChunk()Lnet/minecraft/world/chunk/Chunk;",
             remap = false),
         locals = LocalCapture.CAPTURE_FAILSOFT, remap = true)
