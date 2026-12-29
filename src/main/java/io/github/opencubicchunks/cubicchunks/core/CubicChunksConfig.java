@@ -222,6 +222,40 @@ public class CubicChunksConfig {
     @Config.Comment("Disables all light propagation")
     public static boolean disableLighting = false;
 
+    @Config.LangKey("cubicchunks.config.opacity_index")
+    public static OpacityIndex opacityIndex = new OpacityIndex();
+
+    public static final class OpacityIndex {
+        @Config.LangKey("cubicchunks.config.opacity_index.surface_tracking_min_y")
+        @Config.Comment("The opacity index will ignore all blocks below this Y coordinate.\n"
+                + "This should only be used if you know that all blocks below a given Y coordinate will always be underground. Such very far"
+                + " underground terrain will be completely excluded from the opacity index.\n"
+                + "When loading existing terrain, all opacity index data outside this range will be deleted.\n"
+                + "This is intended to mitigate the effects of pathological cases which cause the opacity index to grow significantly. For example,"
+                + " every cave/ravine (or other underground pocket of air) is included in the opacity index as a segment of transparent blocks, so"
+                + " as more terrain in a single block column is generated (e.g. when pregenerating a large vertical range or digging a very deep"
+                + " hole) the opacity index will become increasingly large. This has a number of undesirable affects, most notably lag spikes when"
+                + " saving the world as well as huge amounts of data being written to disk.\n"
+                + "Note that setting this value too high (i.e. if there are any blocks below this level which have an unobstructed view of the"
+                + " sky) will likely result in sky light errors which extend all the way to the bottom of the world.\n"
+                + "\n!!! WARNING !!!\n"
+                + "This option will modify your world(s), and cannot be undone without use of external tools! Do NOT touch this"
+                + " unless you know EXACTLY what you are doing.\n"
+                + "If you are unsure, leave this option set to its default value: " + Integer.MIN_VALUE)
+        @Config.RequiresMcRestart
+        public int surfaceTrackingMinY = Integer.MIN_VALUE;
+
+        @Config.LangKey("cubicchunks.config.opacity_index.surface_tracking_max_y")
+        @Config.Comment("The opacity index will ignore all blocks above this Y coordinate.\n"
+                + "See the description of 'surfaceTrackingMinY' for more information.\n"
+                + "\n!!! WARNING !!!\n"
+                + "This option will modify your world(s), and cannot be undone without use of external tools! Do NOT touch this"
+                + " unless you know EXACTLY what you are doing.\n"
+                + "If you are unsure, leave this option set to its default value: " + Integer.MAX_VALUE)
+        @Config.RequiresMcRestart
+        public int surfaceTrackingMaxY = Integer.MAX_VALUE;
+    }
+
     public static final class VanillaClients {
 
         @Config.LangKey("cubicchunks.config.vanilla_clients.horizontal_slices")

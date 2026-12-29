@@ -25,17 +25,25 @@
 package io.github.opencubicchunks.cubicchunks.core.world;
 
 import com.google.common.base.Preconditions;
+import com.google.common.collect.DiscreteDomain;
+import com.google.common.collect.Range;
+import com.google.common.collect.RangeSet;
+import com.google.common.collect.TreeRangeSet;
 import io.github.opencubicchunks.cubicchunks.api.util.Coords;
 import io.github.opencubicchunks.cubicchunks.api.world.IHeightMap;
 import io.github.opencubicchunks.cubicchunks.core.CubicChunks;
+import io.github.opencubicchunks.cubicchunks.core.CubicChunksConfig;
 import io.github.opencubicchunks.cubicchunks.core.world.cube.Cube;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufAllocator;
 import io.netty.buffer.ByteBufUtil;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import mcp.MethodsReturnNonnullByDefault;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Iterator;
+import java.util.Set;
 
 import javax.annotation.Nonnull;
 import javax.annotation.ParametersAreNonnullByDefault;
@@ -50,6 +58,18 @@ public class ServerHeightMap implements IHeightMap {
      * logically represents a 1-block segment at the very top of the world.
      */
     private static final int NONE_SEGMENT = 0x7fffffff;
+
+    //these config options are hoisted into static final fields so that users can't modify them while the world is loaded, and also so that the
+    // checks in onOpacityChange() can be constant folded away when the default values are in use
+    private static final int surfaceTrackingMinY = CubicChunksConfig.opacityIndex.surfaceTrackingMinY;
+    private static final int surfaceTrackingMaxY = CubicChunksConfig.opacityIndex.surfaceTrackingMaxY;
+
+    static {
+        if (surfaceTrackingMinY != Integer.MIN_VALUE || surfaceTrackingMaxY != Integer.MAX_VALUE) {
+            CubicChunks.bigWarning("Surface tracking range in cubicchunks.cfg has been overridden! surfaceTrackingMinY={}, surfaceTrackingMaxY={}",
+                    surfaceTrackingMinY, surfaceTrackingMaxY);
+        }
+    }
 
     /**
      * Array containing the y-coordinates of the lowest segment in each block column. The value {@link Coords#NO_HEIGHT}
@@ -117,6 +137,11 @@ public class ServerHeightMap implements IHeightMap {
         if (blockY > CubicChunks.MAX_SUPPORTED_BLOCK_Y || blockY < CubicChunks.MIN_SUPPORTED_BLOCK_Y) {
             return;
         }
+
+        if (blockY < surfaceTrackingMinY || blockY > surfaceTrackingMaxY) {
+            return;
+        }
+
         int xzIndex = getIndex(localX, localZ);
 
         // try to stay in no-segments mode as long as we can, this is the simple case
@@ -807,6 +832,8 @@ public class ServerHeightMap implements IHeightMap {
             this.segments[i] = segments;
             assert parityCheck(i) : "The number of segments was wrong!";
         }
+
+        this.discardSegmentsOutsideInterval(surfaceTrackingMinY, surfaceTrackingMaxY);
     }
 
     private int readIntBigEndian(byte[] arr, int pos) {
@@ -821,6 +848,90 @@ public class ServerHeightMap implements IHeightMap {
         int ch1 = arr[pos] & 0xFF;
         int ch2 = arr[pos+1] & 0xFF;
         return (ch1 << 8) | ch2;
+    }
+
+    //this is public so it can be accessed by unit tests
+    public void discardSegmentsOutsideInterval(int surfaceTrackingMinY, int surfaceTrackingMaxY) {
+        if (surfaceTrackingMinY == Integer.MIN_VALUE && surfaceTrackingMaxY == Integer.MAX_VALUE) {
+            return;
+        }
+
+        long startTime = System.currentTimeMillis();
+        boolean dirty = false;
+
+        for (int i = 0; i < Cube.SIZE * Cube.SIZE; i++) {
+            if (this.ymin[i] == Coords.NO_HEIGHT) {
+                continue;
+            }
+
+            if (this.ymin[i] < surfaceTrackingMinY || this.ymax.get(i) > surfaceTrackingMaxY) {
+                dirty = true;
+
+                //DaPorkchop_: i could probably implement this much more efficiently without the round trip to RangeSet, but there are a lot of edge
+                // cases to consider and i don't really care because each broken chunk column will only have to be fixed once
+                RangeSet<Integer> segmentsRanges = this.segmentsToRangeSet(i);
+
+                segmentsRanges.remove(Range.greaterThan(surfaceTrackingMaxY));
+                segmentsRanges.remove(Range.lessThan(surfaceTrackingMinY));
+
+                this.setSegmentsFromRangeSet(i, segmentsRanges);
+
+                assert this.ymin[i] == Coords.NO_HEIGHT || (this.ymin[i] >= surfaceTrackingMinY && this.ymax.get(i) <= surfaceTrackingMaxY);
+            }
+        }
+
+        if (dirty)
+            CubicChunks.LOGGER.debug("trimmed opacity index in {}ms", System.currentTimeMillis() - startTime);
+    }
+
+    private RangeSet<Integer> segmentsToRangeSet(int xzIndex) {
+        RangeSet<Integer> segmentsRanges = TreeRangeSet.create();
+
+        int[] segments = this.segments[xzIndex];
+        if (segments == null) {
+            segmentsRanges.add(Range.closed(this.ymin[xzIndex], this.ymax.get(xzIndex)));
+        } else {
+            assert this.ymin[xzIndex] == segments[0];
+
+            int lastSegmentIndex = getLastSegmentIndex(segments);
+            for (int j = 0; j + 1 < lastSegmentIndex; j += 2) {
+                segmentsRanges.add(Range.closedOpen(segments[j], segments[j + 1]));
+            }
+            segmentsRanges.add(Range.closed(segments[lastSegmentIndex], this.ymax.get(xzIndex)));
+        }
+
+        return segmentsRanges;
+    }
+
+    private void setSegmentsFromRangeSet(int xzIndex, RangeSet<Integer> segmentsRanges) {
+        if (segmentsRanges.isEmpty()) {
+            this.ymin[xzIndex] = Coords.NO_HEIGHT;
+            this.ymax.set(xzIndex, Coords.NO_HEIGHT);
+            this.segments[xzIndex] = null;
+            return;
+        }
+
+        Set<Range<Integer>> segmentsRangesSet = segmentsRanges.asRanges();
+
+        IntArrayList segmentsList = new IntArrayList(segmentsRangesSet.size() * 2 - 1);
+        Iterator<Range<Integer>> segmentsRangesIterator = segmentsRangesSet.iterator();
+        while (true) {
+            Range<Integer> canonicalRange = segmentsRangesIterator.next().canonical(DiscreteDomain.integers());
+            segmentsList.add(canonicalRange.lowerEndpoint());
+            if (segmentsRangesIterator.hasNext()) {
+                segmentsList.add(canonicalRange.upperEndpoint());
+            } else {
+                this.ymax.set(xzIndex, canonicalRange.upperEndpoint() - 1);
+                this.ymin[xzIndex] = segmentsList.getInt(0);
+                if (segmentsList.size() <= 1) {
+                    this.segments[xzIndex] = null;
+                } else {
+                    this.segments[xzIndex] = segmentsList.toIntArray();
+                    assert parityCheck(xzIndex) : "The number of segments was wrong!";
+                }
+                return;
+            }
+        }
     }
 
     // Debug -----------------------------------------------------------------------------------------------------------

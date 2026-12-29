@@ -486,6 +486,168 @@ public class TestOpacityIndex {
         }
     }
 
+    @Test
+    public void discardSegmentsTest() {
+        ServerHeightMap index = new ServerHeightMap(new int[256]);
+        assertEquals(Coords.NO_HEIGHT, index.getTopBlockY(0, 0));
+
+        //discardSegmentsOutsideInterval() does nothing if there are no segments
+        index.discardSegmentsOutsideInterval(0, 10);
+        assertEquals(Coords.NO_HEIGHT, index.getTopBlockY(0, 0));
+
+        index.onOpacityChange(0, 0, 0, 1);
+        index.onOpacityChange(0, 1, 0, 1);
+        index.onOpacityChange(0, 2, 0, 1);
+        index.onOpacityChange(0, 6, 0, 1);
+        index.onOpacityChange(0, 7, 0, 1);
+        index.onOpacityChange(0, 8, 0, 1);
+
+        assertEquals(8, index.getTopBlockY(0, 0));
+        assertEquals(Arrays.asList(
+                0, 1,
+                3, 0,
+                6, 1
+        ), getSegments(index));
+
+        //discardSegmentsOutsideInterval() should be a no-op if all the segments are in bounds
+        index.discardSegmentsOutsideInterval(0, 8);
+
+        assertEquals(8, index.getTopBlockY(0, 0));
+        assertEquals(Arrays.asList(
+                0, 1,
+                3, 0,
+                6, 1
+        ), getSegments(index));
+
+        //discardSegmentsOutsideInterval() can trim the bottom segments without affecting the top
+        index.discardSegmentsOutsideInterval(1, 10);
+
+        assertEquals(8, index.getTopBlockY(0, 0));
+        assertEquals(Arrays.asList(
+                1, 1,
+                3, 0,
+                6, 1
+        ), getSegments(index));
+
+        //discardSegmentsOutsideInterval() can trim the top segments without affecting the bottom
+        index.discardSegmentsOutsideInterval(0, 7);
+
+        assertEquals(7, index.getTopBlockY(0, 0));
+        assertEquals(Arrays.asList(
+                1, 1,
+                3, 0,
+                6, 1
+        ), getSegments(index));
+
+        //discardSegmentsOutsideInterval() can trim both the top and bottom segments
+        index.discardSegmentsOutsideInterval(2, 6);
+
+        assertEquals(6, index.getTopBlockY(0, 0));
+        assertEquals(Arrays.asList(
+                2, 1,
+                3, 0,
+                6, 1
+        ), getSegments(index));
+
+        assertEquals(2, index.getTopBlockYBelow(0, 0, 6));
+        assertEquals(Coords.NO_HEIGHT, index.getTopBlockYBelow(0, 0, 2));
+    }
+
+    @Test
+    public void discardMultipleSegmentsBottom() {
+        ServerHeightMap index = makeIndex(10, 30,
+                10, 1,
+                12, 0,
+                14, 1,
+                16, 0,
+                18, 1,
+                20, 0,
+                22, 1);
+
+        //discard two segments at once and truncate one of them, leaving behind one smaller segment and one segment unmodified
+        index.discardSegmentsOutsideInterval(19, 30);
+
+        assertEquals(30, index.getTopBlockY(0, 0));
+        assertEquals(Arrays.asList(
+                19, 1,
+                20, 0,
+                22, 1
+        ), getSegments(index));
+
+        //discard two segments at once, leaving behind an empty index
+        index.discardSegmentsOutsideInterval(31, 40);
+
+        assertEquals(Coords.NO_HEIGHT, index.getTopBlockY(0, 0));
+    }
+
+    @Test
+    public void discardMultipleSegmentsTop() {
+        ServerHeightMap index = makeIndex(10, 30,
+                10, 1,
+                12, 0,
+                14, 1,
+                16, 0,
+                18, 1,
+                20, 0,
+                22, 1);
+
+        //discard two segments at once and truncate one of them, leaving behind one smaller segment and one segment unmodified
+        index.discardSegmentsOutsideInterval(10, 14);
+
+        assertEquals(14, index.getTopBlockY(0, 0));
+        assertEquals(Arrays.asList(
+                10, 1,
+                12, 0,
+                14, 1
+        ), getSegments(index));
+
+        //discard two segments at once, leaving behind an empty index
+        index.discardSegmentsOutsideInterval(0, 9);
+
+        assertEquals(Coords.NO_HEIGHT, index.getTopBlockY(0, 0));
+    }
+
+    @Test
+    public void discardMultipleSegmentsTopAndBottom() {
+        ServerHeightMap index = makeIndex(10, 30,
+                10, 1,
+                12, 0,
+                14, 1,
+                16, 0,
+                18, 1,
+                20, 0,
+                22, 1);
+
+        assertEquals(19, index.getTopBlockYBelow(0, 0, 22));
+
+        //discard one segment and truncate one segment, both on the top and the bottom, leaving behind two smaller segments
+        index.discardSegmentsOutsideInterval(15, 18);
+
+        assertEquals(18, index.getTopBlockY(0, 0));
+        assertEquals(Arrays.asList(
+                15, 1,
+                16, 0,
+                18, 1
+        ), getSegments(index));
+
+        index = makeIndex(10, 30,
+                10, 1,
+                12, 0,
+                14, 1,
+                20, 0,
+                22, 1);
+
+        //discard one segment on the top and the bottom, and truncate the middle segment both on the top and the bottom,
+        // leaving behind a single segment
+        index.discardSegmentsOutsideInterval(15, 18);
+
+        assertEquals(18, index.getTopBlockY(0, 0));
+        assertEquals(17, index.getTopBlockYBelow(0, 0, 18));
+        assertEquals(16, index.getTopBlockYBelow(0, 0, 17));
+        assertEquals(15, index.getTopBlockYBelow(0, 0, 16));
+        assertEquals(Coords.NO_HEIGHT, index.getTopBlockYBelow(0, 0, 15));
+    }
+
     private ServerHeightMap makeIndex(int ymin, int ymax, int... segments) {
         ServerHeightMap index = new ServerHeightMap(new int[256]);
 
