@@ -31,7 +31,7 @@ pipeline {
     agent any
     tools {
         git "Default"
-        jdk "jdk8"
+        jdk "jdk17"
     }
     stages {
         stage("Build") {
