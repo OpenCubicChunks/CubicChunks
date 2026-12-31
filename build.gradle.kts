@@ -1,4 +1,5 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+import io.github.opencubicchunks.gradle.GenerateVersionLog
 import net.minecraftforge.gradle.userdev.tasks.RenameJarInPlace
 import org.gradle.api.tasks.testing.Test
 import java.nio.charset.StandardCharsets
@@ -373,9 +374,16 @@ tasks {
         finalizedBy("reobfShadowJar")
     }
 
+    val generateBuildVersionLog by registering( GenerateVersionLog::class) { ->
+        outputFile.set(
+            layout.buildDirectory.file("libs/CubicWorldGen-version-log.txt")
+        )
+        outputs.upToDateWhen { false }
+    }
+
     build {
         dependsOn(apiJar, deobfApiJar, deobfApiSrcJar, javadocApiJar,
-                shadowJar, devShadowJar, javadocJar, deobfSourcesJar)
+                shadowJar, devShadowJar, javadocJar, deobfSourcesJar, generateBuildVersionLog)
     }
 
     afterEvaluate {
