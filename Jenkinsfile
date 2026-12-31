@@ -41,6 +41,7 @@ pipeline {
             post {
                 success {
                     archiveArtifacts artifacts: "build/libs/*.jar", fingerprint: true
+                    archiveArtifacts artifacts: "build/libs/*version-log.txt", fingerprint: true
                 }
             }
         }

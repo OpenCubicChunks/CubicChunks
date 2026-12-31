@@ -376,7 +376,7 @@ tasks {
 
     val generateBuildVersionLog by registering( GenerateVersionLog::class) { ->
         outputFile.set(
-            layout.buildDirectory.file("libs/CubicWorldGen-version-log.txt")
+            layout.buildDirectory.file("libs/CubicChunks-$version-version-log.txt")
         )
         outputs.upToDateWhen { false }
     }
