@@ -130,8 +130,6 @@ repositories {
 dependencies {
     minecraft(group = "net.minecraftforge", name = "forge", version = theForgeVersion)
 
-    embed("com.flowpowered:flow-noise:1.0.1-SNAPSHOT")
-
     compileOnly(sourceSets["optifine_dummy"].output)
 
     compileOnly("org.spigotmc:spigot-api:1.12.2-R0.1-SNAPSHOT") // Spigot API - used for Bukkit sided mixins
@@ -271,7 +269,7 @@ tasks {
     }
 
     fun configureShadowJar(task: ShadowJar, classifier: String) {
-        task.configurations.set(listOf(coreShadow))
+        task.configurations.set(listOf(coreShadow, embed))
         task.exclude("META-INF/MUMFREY*")
         task.from(sourceSets["main"].output)
         task.from(sourceSets["api"].output)
